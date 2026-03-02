@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Code Screenshot</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Source+Code+Pro:wght@400;500;600&display=swap" rel="stylesheet">
 <link href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css" rel="stylesheet" id="prism-theme">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
@@ -424,8 +425,44 @@ input[type="range"]::-webkit-slider-thumb {
 ::-webkit-scrollbar-thumb { background: #333; border-radius: 4px; }
 ::-webkit-scrollbar-thumb:hover { background: #444; }
 </style>
+
+<style>
+.auth-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 2000; display: none; justify-content: center; align-items: center; }
+.auth-overlay.active { display: flex; }
+.auth-modal { background: #0d0d0d; border: 1px solid #222; border-radius: 12px; padding: 32px; width: 380px; max-width: 90vw; }
+.auth-modal h2 { color: #fff; margin-bottom: 20px; text-align: center; font-size: 18px; }
+.auth-tabs { display: flex; margin-bottom: 20px; border-bottom: 1px solid #222; }
+.auth-tab { flex: 1; padding: 10px; text-align: center; color: #555; cursor: pointer; border-bottom: 2px solid transparent; }
+.auth-tab.active { color: #ff2d2d; border-color: #ff2d2d; }
+.auth-form input { width: 100%; padding: 12px; margin-bottom: 12px; background: #111; border: 1px solid #222; border-radius: 6px; color: #fff; font-size: 14px; }
+.auth-form input:focus { border-color: #ff2d2d; outline: none; }
+.auth-form button { width: 100%; padding: 12px; background: #ff2d2d; color: #fff; border: none; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer; }
+.auth-form button:hover { background: #ff4444; }
+.auth-message { color: #ff2d2d; text-align: center; margin-top: 12px; font-size: 13px; }
+.auth-message.success { color: #2ecc71; }
+.user-email { font-size: 12px; color: #666; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btn-secondary { background: rgba(255,255,255,0.08); color: #aaa; border: 1px solid #222; padding: 6px 12px; border-radius: 5px; font-size: 12px; cursor: pointer; }
+.btn-secondary:hover { background: rgba(255,255,255,0.15); }
+</style>
 </head>
 <body>
+
+<div class="auth-overlay" id="authOverlay">
+  <div class="auth-modal">
+    <h2 id="authTitle">Sign Up</h2>
+    <div class="auth-tabs">
+      <div class="auth-tab active" data-tab="signup">Sign Up</div>
+      <div class="auth-tab" data-tab="signin">Sign In</div>
+    </div>
+    <div class="auth-form">
+      <input type="email" id="authEmail" placeholder="Email">
+      <input type="password" id="authPassword" placeholder="Password">
+      <button id="authSubmit">Create Account</button>
+    </div>
+    <p id="authMessage" class="auth-message"></p>
+  </div>
+</div>
+
 
 <div class="sidebar">
   <div>
@@ -756,6 +793,109 @@ document.getElementById('export-btn').addEventListener('click', async () => {
 // Initial render
 updateInputFont();
 updatePreview();
+</script>
+
+<script>
+const SB_URL = "https://grxvqkaokerjrsklqubr.supabase.co";
+const ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdyeHZxa2Fva2VyanJza2xxdWJyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI0Mzg4OTAsImV4cCI6MjA4ODAxNDg5MH0.UYg_98cYSfxV9egaoDyuM1LIntTn_qzEvBm5xUUVw6A";
+const supabase = window.supabase.createClient(SB_URL, ANON_KEY);
+
+let currentUser = null;
+
+const overlay = document.getElementById('authOverlay');
+const tabs = document.querySelectorAll('.auth-tab');
+const title = document.getElementById('authTitle');
+const submit = document.getElementById('authSubmit');
+const message = document.getElementById('authMessage');
+let authMode = 'signup';
+
+tabs.forEach(t => t.addEventListener('click', () => {
+  tabs.forEach(x => x.classList.remove('active'));
+  t.classList.add('active');
+  authMode = t.dataset.tab;
+  title.textContent = authMode === 'signup' ? 'Sign Up' : 'Sign In';
+  submit.textContent = authMode === 'signup' ? 'Create Account' : 'Sign In';
+  message.textContent = '';
+}));
+
+submit.addEventListener('click', async () => {
+  const email = document.getElementById('authEmail').value;
+  const password = document.getElementById('authPassword').value;
+  if(!email || !password) { message.textContent = 'Please fill all fields'; return; }
+  message.textContent = 'Loading...';
+  
+  try {
+    if(authMode === 'signup') {
+      const { data, error } = await supabase.auth.signUp({ email, password });
+      if(error) throw error;
+      message.className = 'auth-message success';
+      message.textContent = 'Account created! You can now save snippets.';
+      setTimeout(() => overlay.classList.remove('active'), 1500);
+    } else {
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      if(error) throw error;
+      currentUser = data.user;
+      overlay.classList.remove('active');
+      updateUserUI();
+    }
+  } catch(e) {
+    message.textContent = e.message;
+  }
+});
+
+supabase.auth.getSession().then( ({ data }) => {
+  if(data.session) { currentUser = data.session.user; updateUserUI(); }
+});
+
+supabase.auth.onAuthStateChange((event, session) => {
+  currentUser = session?.user || null;
+  updateUserUI();
+});
+
+function updateUserUI() {
+  const navRight = document.querySelector('.nav-right');
+  if(!navRight) return;
+  if(currentUser) {
+    navRight.innerHTML = '<span class="user-email">' + currentUser.email + '</span><button class="btn-secondary" onclick="signOut()">Sign Out</button>';
+  } else {
+    navRight.innerHTML = '<button class="btn-secondary" onclick="showAuth()">Sign In</button>';
+  }
+}
+
+function showAuth() { overlay.classList.add('active'); }
+async function signOut() { await supabase.auth.signOut(); currentUser = null; updateUserUI(); }
+
+async function saveSnippet() {
+  if(!currentUser) { showAuth(); return; }
+  const title = prompt('Snippet title:', 'My Snippet');
+  if(!title) return;
+  
+  const { data, error } = await supabase.from('snippets').insert({
+    user_id: currentUser.id,
+    title: title,
+    code: code,
+    language: language,
+    theme: theme,
+    background: bg,
+    is_public: true
+  }).select();
+  
+  if(error) { alert('Error saving: ' + error.message); return; }
+  alert('Snippet saved! URL: ' + window.location.origin + '/?id=' + data[0].id);
+}
+
+const urlParams = new URLSearchParams(window.location.search);
+const snippetId = urlParams.get('id');
+if(snippetId) {
+  const { data, error } = await supabase.from('snippets').select('*').eq('id', snippetId).single();
+  if(!error && data) {
+    code = data.code; language = data.language || 'javascript';
+    theme = data.theme || 'one-dark'; bg = data.background || 'linear-gradient(135deg,#667eea,#764ba2)';
+    applySettings(); updatePreview();
+  }
+}
+
+document.addEventListener('DOMContentLoaded', updateUserUI);
 </script>
 </body>
 </html>
